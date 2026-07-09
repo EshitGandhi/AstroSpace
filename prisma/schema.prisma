@@ -216,6 +216,8 @@ model AstrologerProfile {
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
   reviews            Review[]
   consultations      Consultation[]
+  availabilitySettings  PanditAvailabilitySettings?
+  availabilityOverrides PanditAvailabilityOverride[]
 }
 
 // ── Reviews ───────────────────────────────────────
@@ -350,4 +352,41 @@ model ChatbotContext {
   buttonLabel String?
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
+}
+
+enum OverrideType {
+  OFF
+  HOLIDAY
+  CUSTOM
+}
+
+model PanditAvailabilitySettings {
+  id               String            @id @default(cuid())
+  panditId         String            @unique
+  timezone         String            @default("Asia/Kolkata")
+  weeklySchedule   Json              // Stores { monday: { enabled: true, windows: [...] }, ... }
+  defaultBreaks    Json              // Stores [{ name: "Lunch", start: "13:00", end: "14:00" }, ...]
+  bufferTime       Int               @default(10)
+  minBookingNotice Int               @default(60)
+  maxBookingWindow Int               @default(7)
+  createdAt        DateTime          @default(now())
+  updatedAt        DateTime          @updatedAt
+  
+  pandit           AstrologerProfile @relation(fields: [panditId], references: [id], onDelete: Cascade)
+}
+
+model PanditAvailabilityOverride {
+  id               String            @id @default(cuid())
+  panditId         String
+  date             DateTime          // Stored as date-only representation (00:00:00 UTC)
+  type             OverrideType
+  customSlots      Json              // Stores [{ start: "15:00", end: "20:00" }]
+  customBreaks     Json              // Stores breaks specific to this day
+  createdAt        DateTime          @default(now())
+  updatedAt        DateTime          @updatedAt
+
+  pandit           AstrologerProfile @relation(fields: [panditId], references: [id], onDelete: Cascade)
+
+  @@unique([panditId, date])
+  @@index([panditId, date])
 }

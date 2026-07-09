@@ -21,7 +21,76 @@ export default function ClientActions({ pandit }: { pandit: any }) {
   const [selectedPackage, setSelectedPackage] = useState<any | null>(null);
   const [loadingPackages, setLoadingPackages] = useState(false);
 
+  // Slots and availability states
+  const [slotsData, setSlotsData] = useState<any[]>([]);
+  const [nextAvailable, setNextAvailable] = useState<any>(null);
+  const [loadingSlots, setLoadingSlots] = useState(false);
+  const [selectedSlotStart, setSelectedSlotStart] = useState<string | null>(null);
+
   const { data: session } = useSession();
+
+  const getSlotDuration = () => {
+    return selectedPackage ? selectedPackage.duration : 30; // default to 30 mins
+  };
+
+  const fetchSlots = async () => {
+    if (isInstant || !selectedMode) return;
+    setLoadingSlots(true);
+    try {
+      const dur = getSlotDuration();
+      const res = await fetch(`/api/pandit/${pandit.id}/slots?duration=${dur}`);
+      if (res.ok) {
+        const data = await res.json();
+        setSlotsData(data.availability || []);
+        setNextAvailable(data.nextAvailableSlot || null);
+        
+        // Auto-select first available date with slots
+        const availableDay = data.availability.find((d: any) => d.status === "AVAILABLE" && d.slots.length > 0);
+        if (availableDay) {
+          setScheduledDate(availableDay.date);
+        }
+      }
+    } catch {
+      toast.error("Failed to load available slots.");
+    } finally {
+      setLoadingSlots(false);
+    }
+  };
+
+  useEffect(() => {
+    if (modalOpen && !isInstant && selectedMode) {
+      fetchSlots();
+      setSelectedSlotStart(null);
+    }
+  }, [modalOpen, isInstant, selectedMode, selectedPackage]);
+
+  // Helper date formatters
+  const getDayLabel = (dateStr: string) => {
+    const d = new Date(dateStr + "T00:00:00");
+    return d.toLocaleDateString("en-US", { weekday: "short" });
+  };
+
+  const getDateLabel = (dateStr: string) => {
+    const d = new Date(dateStr + "T00:00:00");
+    return d.toLocaleDateString("en-US", { day: "2-digit" });
+  };
+
+  const getFullDateLabel = (dateStr: string) => {
+    const d = new Date(dateStr + "T00:00:00");
+    return d.toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" });
+  };
+
+  const formatTimeLabel = (isoStr: string) => {
+    const d = new Date(isoStr);
+    return d.toLocaleTimeString("en-US", { hour: "2-digit", minute: "2-digit", hour12: true });
+  };
+
+  const formatNextAvailableLabel = (slot: { start: string }) => {
+    const d = new Date(slot.start);
+    const dayStr = d.toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" });
+    const timeStr = d.toLocaleTimeString("en-US", { hour: "2-digit", minute: "2-digit", hour12: true });
+    return `${dayStr} at ${timeStr}`;
+  };
   const router = useRouter();
   const searchParams = useSearchParams();
 
@@ -117,8 +186,8 @@ export default function ClientActions({ pandit }: { pandit: any }) {
       return;
     }
 
-    if (!isInstant && (!scheduledDate || !scheduledTime)) {
-      toast.error("Please select date and time for scheduling.");
+    if (!isInstant && !selectedSlotStart) {
+      toast.error("Please select an available time slot.");
       return;
     }
 
@@ -146,8 +215,9 @@ export default function ClientActions({ pandit }: { pandit: any }) {
         body.discountPercentage = discountPercentage;
       }
 
-      if (!isInstant) {
-        body.scheduledTime = new Date(`${scheduledDate}T${scheduledTime}:00`).toISOString();
+      if (!isInstant && selectedSlotStart) {
+        body.scheduledTime = selectedSlotStart;
+        body.duration = getSlotDuration();
       }
 
       const res = await fetch("/api/consultation/request", {
@@ -179,32 +249,36 @@ export default function ClientActions({ pandit }: { pandit: any }) {
 
   return (
     <>
-      {/* Sticky Bottom Action Bar */}
-      <div className="fixed bottom-0 left-0 lg:left-[300px] right-0 bg-white border-t border-ink/10 p-4 z-50 shadow-[0_-10px_40px_rgba(0,0,0,0.05)]">
-        <div className="max-w-4xl mx-auto flex gap-3 overflow-x-auto hide-scrollbar">
+      {/* Action Buttons Card */}
+      <div className="bg-white rounded-3xl p-6 border border-ink/5 shadow-sm space-y-4">
+        <div>
+          <h3 className="font-bold font-heading text-lg text-ink">Consult Now</h3>
+          <p className="text-xs text-ink/50 mt-1">Initiate a live consultation or book a future session.</p>
+        </div>
+        <div className="flex flex-col gap-3">
           <button
             onClick={() => handleOpenModal("CHAT", true)}
             disabled={!pandit.isOnline}
-            className="flex-1 min-w-[120px] flex items-center justify-center gap-2 py-3.5 rounded-xl bg-bhagva text-white font-bold shadow-md hover:bg-bhagva/90 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+            className="w-full flex items-center justify-center gap-2 py-3 rounded-xl bg-bhagva text-white font-bold shadow-sm hover:bg-bhagva/90 transition-colors disabled:opacity-50 disabled:cursor-not-allowed text-sm"
           >
-            <MessageCircle className="w-5 h-5" /> Chat Now
+            <MessageCircle className="w-4 h-4" /> Chat Now
           </button>
           {pandit.supportsVoice && (
             <button
               onClick={() => handleOpenModal("VOICE", true)}
               disabled={!pandit.isOnline}
-              className="flex-1 min-w-[120px] flex items-center justify-center gap-2 py-3.5 rounded-xl bg-green-600 text-white font-bold shadow-md hover:bg-green-700 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+              className="w-full flex items-center justify-center gap-2 py-3 rounded-xl bg-green-600 text-white font-bold shadow-sm hover:bg-green-700 transition-colors disabled:opacity-50 disabled:cursor-not-allowed text-sm"
             >
-              <Phone className="w-5 h-5" /> Voice Call
+              <Phone className="w-4 h-4" /> Voice Call
             </button>
           )}
           {pandit.supportsVideo && (
             <button
               onClick={() => handleOpenModal("VIDEO", true)}
               disabled={!pandit.isOnline}
-              className="flex-1 min-w-[120px] flex items-center justify-center gap-2 py-3.5 rounded-xl bg-purple-600 text-white font-bold shadow-md hover:bg-purple-700 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+              className="w-full flex items-center justify-center gap-2 py-3 rounded-xl bg-purple-600 text-white font-bold shadow-sm hover:bg-purple-700 transition-colors disabled:opacity-50 disabled:cursor-not-allowed text-sm"
             >
-              <Video className="w-5 h-5" /> Video Call
+              <Video className="w-4 h-4" /> Video Call
             </button>
           )}
           <button
@@ -216,9 +290,9 @@ export default function ClientActions({ pandit }: { pandit: any }) {
               setIsInstant(false);
               setModalOpen(true);
             }}
-            className="flex-1 min-w-[160px] flex items-center justify-center gap-2 py-3.5 rounded-xl bg-white border-2 border-bhagva text-bhagva font-bold hover:bg-bhagva/5 transition-colors"
+            className="w-full flex items-center justify-center gap-2 py-3 rounded-xl bg-white border-2 border-bhagva text-bhagva font-bold hover:bg-bhagva/5 transition-colors text-sm"
           >
-            <Calendar className="w-5 h-5" /> Schedule
+            <Calendar className="w-4 h-4" /> Schedule Consultation
           </button>
         </div>
       </div>
@@ -260,27 +334,146 @@ export default function ClientActions({ pandit }: { pandit: any }) {
                 </div>
               </div>
 
-              {/* Schedule Date/Time */}
-              {!isInstant && (
-                <div className="grid grid-cols-2 gap-4">
-                  <div>
-                    <label className="text-sm font-bold text-ink mb-2 block">Date</label>
-                    <input
-                      type="date"
-                      min={new Date().toISOString().split("T")[0]}
-                      value={scheduledDate}
-                      onChange={(e) => setScheduledDate(e.target.value)}
-                      className="w-full px-4 py-3 rounded-xl border border-ink/10 bg-cream focus:border-bhagva outline-none text-sm"
-                    />
+              {/* Schedule Available Slots Picker */}
+              {!isInstant && selectedMode && (
+                <div className="space-y-4">
+                  <div className="flex items-center justify-between">
+                    <label className="text-sm font-bold text-ink block">Select Date & Time</label>
+                    {loadingSlots && <Loader2 className="w-4 h-4 animate-spin text-bhagva" />}
                   </div>
-                  <div>
-                    <label className="text-sm font-bold text-ink mb-2 block">Time</label>
-                    <input
-                      type="time"
-                      value={scheduledTime}
-                      onChange={(e) => setScheduledTime(e.target.value)}
-                      className="w-full px-4 py-3 rounded-xl border border-ink/10 bg-cream focus:border-bhagva outline-none text-sm"
-                    />
+
+                  {/* Horizontal 7-Day Calendar */}
+                  <div className="flex gap-2 overflow-x-auto pb-2 -mx-2 px-2 hide-scrollbar">
+                    {slotsData.map((day: any) => {
+                      const isSelected = scheduledDate === day.date;
+                      const hasSlots = day.slots && day.slots.length > 0;
+                      
+                      let statusColor = "bg-red-500";
+                      let statusText = "Full";
+                      if (day.status === "AVAILABLE" && hasSlots) {
+                        statusColor = "bg-green-500";
+                        statusText = "Available";
+                      } else if (day.status === "UNAVAILABLE") {
+                        statusColor = "bg-gray-400";
+                        statusText = "Off";
+                      } else if (day.status === "HOLIDAY") {
+                        statusColor = "bg-purple-500";
+                        statusText = "Holiday";
+                      }
+
+                      return (
+                        <button
+                          key={day.date}
+                          type="button"
+                          onClick={() => {
+                            setScheduledDate(day.date);
+                            setSelectedSlotStart(null);
+                          }}
+                          className={`flex-shrink-0 w-16 p-3 rounded-2xl border-2 text-center transition-all flex flex-col items-center gap-1 ${
+                            isSelected
+                              ? "border-bhagva bg-bhagva/5 shadow-sm font-bold"
+                              : "border-ink/10 hover:border-bhagva/30 bg-white"
+                          }`}
+                        >
+                          <span className={`text-[10px] uppercase font-black ${isSelected ? "text-bhagva" : "text-ink/40"}`}>
+                            {getDayLabel(day.date)}
+                          </span>
+                          <span className="text-lg font-black text-ink leading-none">
+                            {getDateLabel(day.date)}
+                          </span>
+                          <span className="flex items-center gap-1 mt-1">
+                            <span className={`w-1.5 h-1.5 rounded-full ${statusColor}`} />
+                            <span className="text-[8px] font-bold text-ink/50 uppercase">{statusText}</span>
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {/* Time Slots Grid or Recommendation */}
+                  <div className="min-h-[120px] bg-cream/30 border border-ink/5 rounded-2xl p-4 flex flex-col justify-center">
+                    {(() => {
+                      const selectedDayData = slotsData.find(d => d.date === scheduledDate);
+                      
+                      if (!selectedDayData) {
+                        return (
+                          <p className="text-center text-sm text-ink/50 italic py-4">
+                            Select a date from the calendar to view slots.
+                          </p>
+                        );
+                      }
+
+                      const hasSlots = selectedDayData.slots && selectedDayData.slots.length > 0;
+
+                      if (hasSlots) {
+                        return (
+                          <div className="space-y-3">
+                            <span className="text-xs font-bold text-ink/60 uppercase block">
+                              Slots for {getFullDateLabel(scheduledDate)}
+                            </span>
+                            <div className="grid grid-cols-3 gap-2">
+                              {selectedDayData.slots.map((slot: any) => {
+                                const isSelected = selectedSlotStart === slot.start;
+                                return (
+                                  <button
+                                    key={slot.start}
+                                    type="button"
+                                    onClick={() => setSelectedSlotStart(slot.start)}
+                                    className={`py-2 px-3 rounded-xl border text-center font-bold text-xs transition-all ${
+                                      isSelected
+                                        ? "bg-bhagva text-white border-bhagva shadow-sm scale-[1.02]"
+                                        : "bg-white border-ink/10 text-ink/80 hover:border-bhagva/30"
+                                    }`}
+                                  >
+                                    {formatTimeLabel(slot.start)}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        );
+                      }
+
+                      // Recommendations if today is empty
+                      return (
+                        <div className="text-center py-4 space-y-3">
+                          <p className="text-sm font-semibold text-ink/75">
+                            {selectedDayData.status === "HOLIDAY" 
+                              ? "Pandit Ji is on Holiday on this day."
+                              : selectedDayData.status === "UNAVAILABLE"
+                              ? "Pandit Ji is unavailable on this day."
+                              : "All slots are fully booked for this day."}
+                          </p>
+                          {nextAvailable ? (
+                            <div className="bg-orange-50 border border-bhagva/20 rounded-xl p-3 inline-block">
+                              <p className="text-xs text-ink/60 font-medium">Next available slot:</p>
+                              <p className="text-sm font-black text-bhagva mt-0.5">
+                                {formatNextAvailableLabel(nextAvailable)}
+                              </p>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const d = new Date(nextAvailable.start);
+                                  const localDateStr = d.getFullYear() + "-" + 
+                                    String(d.getMonth() + 1).padStart(2, '0') + "-" + 
+                                    String(d.getDate()).padStart(2, '0');
+                                  
+                                  setScheduledDate(localDateStr);
+                                  setSelectedSlotStart(nextAvailable.start);
+                                }}
+                                className="mt-2 text-xs font-black text-bhagva hover:underline block mx-auto"
+                              >
+                                Jump to Next Available Slot
+                              </button>
+                            </div>
+                          ) : (
+                            <p className="text-xs text-ink/40 italic">
+                              No slots available in the next 30 days.
+                            </p>
+                          )}
+                        </div>
+                      );
+                    })()}
                   </div>
                 </div>
               )}

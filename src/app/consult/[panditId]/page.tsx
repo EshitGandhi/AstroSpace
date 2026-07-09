@@ -1,13 +1,21 @@
 import { prisma } from "@/lib/prisma";
 import { notFound } from "next/navigation";
 import Image from "next/image";
-import { Star, ShieldCheck, Languages, Award, Clock, MessageCircle, Phone, Video } from "lucide-react";
+import { Star, ShieldCheck, Languages, Award, Clock, MessageCircle, Phone, Video, CalendarDays } from "lucide-react";
 import ClientActions from "./ClientActions";
+import { generateAvailableSlots } from "@/lib/services/availability";
 
 export default async function PanditProfilePage({ params }: { params: { panditId: string } }) {
   const pandit = await prisma.astrologerProfile.findUnique({
     where: { id: params.panditId },
     include: { user: true }
+  });
+
+  const availabilityData = await generateAvailableSlots({
+    panditId: params.panditId,
+    startDate: new Date(),
+    daysCount: 7,
+    durationMinutes: 30
   });
 
   if (!pandit) {
@@ -88,6 +96,96 @@ export default async function PanditProfilePage({ params }: { params: { panditId
                   {pandit.bio || "No biography available for this expert yet."}
                 </div>
               </div>
+
+              {/* Availability Schedule Card */}
+              <div className="bg-white rounded-3xl p-6 md:p-8 shadow-sm border border-ink/5 space-y-6">
+                <h2 className="text-xl font-bold font-heading text-ink flex items-center gap-2">
+                  <CalendarDays className="w-5.5 h-5.5 text-bhagva" /> Availability
+                </h2>
+
+                {/* Today's Timings Banner */}
+                <div className="flex flex-col md:flex-row md:items-center justify-between p-5 bg-orange-50/50 border border-bhagva/10 rounded-2xl gap-4">
+                  <div>
+                    <span className="text-[10px] font-black text-bhagva uppercase tracking-widest block mb-1">Today's Available Timings</span>
+                    {(() => {
+                      const todayData = availabilityData.availability[0];
+                      if (!todayData || todayData.status === "UNAVAILABLE" || todayData.status === "HOLIDAY") {
+                        return <span className="text-lg font-black text-ink/40">Not Available Today</span>;
+                      }
+
+                      const windows = todayData.workingWindows || [];
+                      if (windows.length === 0) {
+                        return <span className="text-lg font-black text-ink/40">No working hours scheduled today</span>;
+                      }
+
+                      const formatWindowTime = (timeStr: string) => {
+                        const [hours, minutes] = timeStr.split(":").map(Number);
+                        const ampm = hours >= 12 ? "PM" : "AM";
+                        const displayHour = hours % 12 || 12;
+                        return `${displayHour}:${String(minutes).padStart(2, '0')} ${ampm}`;
+                      };
+
+                      return (
+                        <span className="text-lg font-black text-ink">
+                          {windows.map(w => `${formatWindowTime(w.start)} - ${formatWindowTime(w.end)}`).join(" & ")}
+                        </span>
+                      );
+                    })()}
+                  </div>
+
+                  {/* Show next available slot card only if today is unavailable */}
+                  {(!availabilityData.availability[0] || availabilityData.availability[0].slots.length === 0) && availabilityData.nextAvailableSlot && (
+                    <div className="bg-white border border-bhagva/20 py-2.5 px-4 rounded-xl flex flex-col justify-center text-left shadow-sm max-w-xs">
+                      <span className="text-[8px] font-black text-bhagva uppercase tracking-wider">Next Available Slot</span>
+                      <span className="text-xs font-black text-ink mt-0.5">
+                        {new Date(availabilityData.nextAvailableSlot.start).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" })}
+                      </span>
+                      <span className="text-[10px] font-bold text-bhagva">
+                        {new Date(availabilityData.nextAvailableSlot.start).toLocaleTimeString("en-US", { hour: "2-digit", minute: "2-digit", hour12: true })}
+                      </span>
+                    </div>
+                  )}
+                </div>
+
+                {/* Next 6 Days Timeline Row */}
+                <div className="space-y-3">
+                  <span className="text-[10px] font-black text-ink/40 uppercase tracking-widest block pl-1">Upcoming Schedule</span>
+                  <div className="grid grid-cols-2 sm:grid-cols-6 gap-3">
+                    {availabilityData.availability.slice(1).map((day: any) => {
+                      const d = new Date(day.date + "T00:00:00");
+                      const dayLabel = d.toLocaleDateString("en-US", { weekday: "short" });
+                      const dateLabel = d.toLocaleDateString("en-US", { month: "short", day: "numeric" });
+                      
+                      let statusLabel = "Unavailable";
+                      let badgeStyle = "bg-gray-50 text-gray-500 border border-gray-200/50";
+                      
+                      if (day.status === "AVAILABLE" && day.slots.length > 0) {
+                        statusLabel = "Available";
+                        badgeStyle = "bg-green-50 text-green-700 border border-green-200/50 font-bold";
+                      } else if (day.status === "FULLY_BOOKED") {
+                        statusLabel = "Full";
+                        badgeStyle = "bg-red-50 text-red-600 border border-red-100 font-bold";
+                      } else if (day.status === "HOLIDAY") {
+                        statusLabel = "Holiday";
+                        badgeStyle = "bg-purple-50 text-purple-700 border border-purple-200/50 font-bold";
+                      }
+
+                      return (
+                        <div 
+                          key={day.date} 
+                          className="p-3 bg-cream-tint/10 border border-ink/5 rounded-2xl flex flex-col items-center justify-center text-center gap-1 shadow-sm"
+                        >
+                          <span className="text-[10px] font-black text-ink/40 uppercase tracking-wide leading-none">{dayLabel}</span>
+                          <span className="text-xs font-black text-ink leading-none mt-0.5">{dateLabel}</span>
+                          <span className={`text-[9px] uppercase tracking-wide px-2 py-0.5 rounded-full mt-2.5 ${badgeStyle}`}>
+                            {statusLabel}
+                          </span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
               
               <div className="bg-white rounded-3xl p-6 md:p-8 shadow-sm border border-ink/5">
                 <h2 className="text-xl font-bold font-heading text-ink mb-4">Consultation Statistics</h2>
@@ -112,9 +210,9 @@ export default async function PanditProfilePage({ params }: { params: { panditId
               </div>
             </div>
 
-            {/* Pricing Sidebar */}
-            <div className="space-y-6">
-              <div className="bg-white rounded-3xl p-6 shadow-sm border border-ink/5 lg:sticky top-24">
+            {/* Sticky Pricing & Actions Sidebar */}
+            <div className="space-y-6 lg:sticky lg:top-24">
+              <div className="bg-white rounded-3xl p-6 shadow-sm border border-ink/5">
                 <h3 className="font-bold font-heading text-lg mb-4">Consultation Fees</h3>
                 <div className="space-y-4">
                   <div className="flex items-center justify-between p-3 rounded-xl bg-ink/5">
@@ -137,12 +235,12 @@ export default async function PanditProfilePage({ params }: { params: { panditId
                   </div>
                 </div>
               </div>
+
+              {/* Action Buttons (Non-sticky card inside sidebar flow) */}
+              <ClientActions pandit={pandit} />
             </div>
           </div>
         </div>
-
-        {/* Sticky Action Bar */}
-        <ClientActions pandit={pandit} />
       </main>
     </div>
   );
